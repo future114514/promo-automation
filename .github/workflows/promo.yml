@@ -1,0 +1,233 @@
+name: promo-run
+
+on:
+  schedule:
+    # 每月 1 号 02:00 UTC = 10:00 北京时间（活动进度于 1 号零点重置）
+    - cron: '0 2 1 * *'
+  workflow_dispatch:
+    inputs:
+      max_accounts:
+        description: '本次处理账号数（硬上限 1000）'
+        required: true
+        default: '100'
+        type: string
+      pools:
+        description: '账号池 secret 名，逗号分隔'
+        required: true
+        default: 'POOL_01'
+        type: string
+      pool_offset:
+        description: '跳过池里前 N 个号（避免重复用）'
+        required: false
+        default: '0'
+        type: string
+      shards:
+        description: '并行分片数（1-40，越大越快）'
+        required: true
+        default: '1'
+        type: string
+      dry_run:
+        description: '只登录不抽奖'
+        required: false
+        default: false
+        type: boolean
+      login_passes:
+        description: '登录轮数（1-3，>1 会对可恢复错误冷却重试）'
+        required: false
+        default: '2'
+        type: string
+      login_cooldown:
+        description: '重试前冷却秒数（500 IP异常建议 480）'
+        required: false
+        default: '480'
+        type: string
+      delay_min:
+        description: '每号最小间隔秒'
+        required: false
+        default: '2'
+        type: string
+      delay_max:
+        description: '每号最大间隔秒'
+        required: false
+        default: '4'
+        type: string
+
+concurrency:
+  group: promo-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TZ: Asia/Shanghai
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.mk.outputs.matrix }}
+      count: ${{ steps.mk.outputs.count }}
+    steps:
+      - id: mk
+        env:
+          SHARDS: ${{ inputs.shards || '1' }}
+          MAXACC: ${{ inputs.max_accounts || '100' }}
+        run: |
+          n="${SHARDS:-1}"
+          case "$n" in ''|*[!0-9]*) n=1;; esac
+          acc="${MAXACC:-100}"
+          case "$acc" in ''|*[!0-9]*) acc=100;; esac
+          python3 - "$n" "$acc" <<'PY' >> "$GITHUB_OUTPUT"
+          import json, sys
+          n, acc = int(sys.argv[1]), int(sys.argv[2])
+          if n < 1: n = 1
+          if n > 40: n = 40
+          # 每片至少 4 个账号才能组 3-正则环（3 助力者 + 自己）
+          cap = max(1, acc // 4)
+          if n > cap:
+              print(f'::warning::分片数 {n} 超过安全上限 {cap}（每片至少需 4 号），自动降为 {cap}')
+              n = cap
+          print('matrix=' + json.dumps({'shard': list(range(n))}))
+          print('count=' + str(n))
+          print(f'::notice::shards={n}, accounts={acc}, per_shard={(acc + n - 1)//n}')
+          PY
+
+  run:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 30
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install deps
+        run: pip install -r requirements.txt
+
+      - name: Cap check
+        env:
+          REQ: ${{ inputs.max_accounts || '100' }}
+        run: |
+          n="${REQ:-100}"
+          if [ "$n" -gt 1000 ]; then echo "::error::max_accounts 不能超过 1000"; exit 1; fi
+          echo "本次上限 $n"
+
+      - name: Run promo
+        env:
+          ACCOUNT_POOLS: ${{ inputs.pools || 'POOL_01' }}
+          MAX_ACCOUNTS: ${{ inputs.max_accounts || '100' }}
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: ${{ inputs.shards || '1' }}
+          POOL_OFFSET: ${{ inputs.pool_offset || '0' }}
+          LOGIN_PASSES: ${{ inputs.login_passes || '2' }}
+          LOGIN_COOLDOWN: ${{ inputs.login_cooldown || '480' }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+          DELAY_MIN: ${{ inputs.delay_min || '2' }}
+          DELAY_MAX: ${{ inputs.delay_max || '4' }}
+          OUT_FILE: result.json
+          EP_MAP: ${{ secrets.EP_MAP }}
+          POOL_01: ${{ secrets.POOL_01 }}
+          POOL_02: ${{ secrets.POOL_02 }}
+          POOL_03: ${{ secrets.POOL_03 }}
+          POOL_04: ${{ secrets.POOL_04 }}
+          POOL_05: ${{ secrets.POOL_05 }}
+          POOL_06: ${{ secrets.POOL_06 }}
+          POOL_07: ${{ secrets.POOL_07 }}
+          POOL_08: ${{ secrets.POOL_08 }}
+          POOL_09: ${{ secrets.POOL_09 }}
+          POOL_10: ${{ secrets.POOL_10 }}
+          POOL_11: ${{ secrets.POOL_11 }}
+          POOL_12: ${{ secrets.POOL_12 }}
+          POOL_13: ${{ secrets.POOL_13 }}
+          POOL_14: ${{ secrets.POOL_14 }}
+          POOL_15: ${{ secrets.POOL_15 }}
+          POOL_16: ${{ secrets.POOL_16 }}
+          POOL_17: ${{ secrets.POOL_17 }}
+          POOL_18: ${{ secrets.POOL_18 }}
+          POOL_19: ${{ secrets.POOL_19 }}
+          PASSPORT_BASE: ${{ secrets.PASSPORT_BASE }}
+          PORTAL_ORIGIN: ${{ secrets.PORTAL_ORIGIN }}
+          MALL_BASE: ${{ secrets.MALL_BASE }}
+          MALL_MOBILE_BASE: ${{ secrets.MALL_MOBILE_BASE }}
+          ACTIVITY_BASE: ${{ secrets.ACTIVITY_BASE }}
+          MEMBER_BASE: ${{ secrets.MEMBER_BASE }}
+          COOKIE_DOMAIN_MAIN: ${{ secrets.COOKIE_DOMAIN_MAIN }}
+          COOKIE_DOMAIN_SHOP: ${{ secrets.COOKIE_DOMAIN_SHOP }}
+          PORTAL_APP_ID: ${{ secrets.PORTAL_APP_ID }}
+          MALL_APP_ID: ${{ secrets.MALL_APP_ID }}
+          DEFAULT_PUBLIC_KEY: ${{ secrets.DEFAULT_PUBLIC_KEY }}
+          DEFAULT_SECRET_KEY: ${{ secrets.DEFAULT_SECRET_KEY }}
+        run: python src/run_batch.py
+
+      - name: Upload result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: promo-run-s${{ matrix.shard }}-${{ github.run_id }}
+          path: result*.json
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Shard summary
+        if: always()
+        run: |
+          {
+            echo "### shard ${{ matrix.shard }}"
+            echo ""
+            f=$(ls result*.json 2>/dev/null | head -1)
+            if [ -n "$f" ]; then
+              python3 -c "import json,sys;d=json.load(open('$f'));print(f\"- 账号 {d.get('accounts',0)} | 助力 {d.get('helped',0)} | 抽次 {d.get('draws',0)}\");print('- 中奖:', json.dumps(d.get('wins',{}),ensure_ascii=False))"
+            else
+              echo "- 无结果"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  merge:
+    needs: [prepare, run]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: promo-s*-${{ github.run_id }}
+          merge-multiple: true
+          path: out
+      - name: Merge
+        run: |
+          echo "## 活动总汇总" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, glob
+          from collections import Counter
+          acc = helped = draws = 0
+          wins = Counter()
+          files = sorted(glob.glob('out/result*.json'))
+          for f in files:
+              try:
+                  d = json.load(open(f, encoding='utf-8'))
+              except Exception:
+                  continue
+              acc += d.get('accounts', 0)
+              helped += d.get('helped', 0)
+              draws += d.get('draws', 0)
+              for k, v in (d.get('wins') or {}).items():
+                  wins[k] += v
+          print(f"- 分片结果文件: {len(files)}")
+          print(f"- 账号合计: {acc}")
+          print(f"- 助力合计: {helped}")
+          print(f"- 抽次合计: {draws}")
+          print("")
+          print("| 奖品 | 数量 |")
+          print("|---|---|")
+          for k, v in wins.most_common():
+              print(f"| {k} | {v} |")
+          PY
