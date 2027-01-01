@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.pools/
+pool*.txt
+*.result.json
+blindbox_*.json
+logs_*.txt
+.env
