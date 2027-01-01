@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """活动接口封装（纯协议）"""
 from endpoints import ep, fd
+from mask import mask_prize
 import json, os, urllib.request, urllib.error, urllib.parse
 
 from config import ACTIVITY_BASE as ACT, MALL_MOBILE_BASE as MALL
